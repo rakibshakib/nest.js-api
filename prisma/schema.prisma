@@ -4,9 +4,9 @@
 // 2. run command to create database schema
 // npx prisma db push
 
-// [v] task after creating database schema 
+// [v] task after creating database schema
 // 1. migration command to create migration file
-// npx prisma migrate dev --name comment 
+// npx prisma migrate dev --name comment
 
 // 2. run command to generate prisma client
 // npx prisma generate
@@ -22,15 +22,15 @@ enum AdminRole {
   MANAGER
 }
 
+enum DiscountType {
+  PERCENTAGE
+  FLAT
+}
+
 enum VendorStatus {
   PENDING
   APPROVED
   REJECTED
-}
-
-enum DiscountType {
-  PERCENTAGE
-  FLAT
 }
 
 generator client {
@@ -39,7 +39,7 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
 }
 
 model User {

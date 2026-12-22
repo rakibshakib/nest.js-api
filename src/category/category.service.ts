@@ -6,15 +6,36 @@ import {
 } from '@nestjs/common';
 import { PrismaClientKnownRequestError } from '@prisma/client/runtime/client';
 import { PrismaService } from 'src/prisma.service';
+import { RedisService } from 'src/redis/redis.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import {
   UpdateCategoryDto,
   UpdateCategoryStatusDto,
 } from './dto/update-category.dto';
 
+const CATEGORIES_CACHE_PREFIX = 'categories:';
+const CATEGORIES_CACHE_TTL_SECONDS = 300;
+
+type CategoryListResult = {
+  data: Awaited<ReturnType<PrismaService['category']['findMany']>>;
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+};
+
 @Injectable()
 export class CategoryService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+  ) {}
+
+  private async invalidateCategoriesCache() {
+    await this.redis.delByPattern(`${CATEGORIES_CACHE_PREFIX}*`);
+  }
 
   async create(
     createCategoryDto: CreateCategoryDto,
@@ -29,6 +50,8 @@ export class CategoryService {
           createdById: user.sub,
         },
       });
+
+      await this.invalidateCategoriesCache();
 
       return {
         message: 'Category created successfully',
@@ -47,6 +70,13 @@ export class CategoryService {
   }
 
   async findAll(limit: number, page: number, all_services: boolean) {
+    const cacheKey = `${CATEGORIES_CACHE_PREFIX}limit=${limit}:page=${page}:all=${all_services}`;
+
+    const cached = await this.redis.get<CategoryListResult>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
     const skip = (page - 1) * limit;
 
     // transaction for 2 queries to ensure consistency
@@ -67,7 +97,7 @@ export class CategoryService {
 
     const totalPages = Math.ceil(total / limit);
 
-    return {
+    const result: CategoryListResult = {
       data: categories,
       meta: {
         total,
@@ -76,6 +106,10 @@ export class CategoryService {
         totalPages,
       },
     };
+
+    await this.redis.set(cacheKey, result, CATEGORIES_CACHE_TTL_SECONDS);
+
+    return result;
   }
 
   async filterCategories(categoryIds: number[]) {
@@ -118,6 +152,8 @@ export class CategoryService {
         data: updateCategoryDto,
       });
 
+      await this.invalidateCategoriesCache();
+
       return {
         message: 'Category updated successfully',
         content: updatedCategory,
@@ -155,6 +191,8 @@ export class CategoryService {
         },
       });
 
+      await this.invalidateCategoriesCache();
+
       return {
         message: 'Category status updated successfully',
         content: updatedCategory,
@@ -180,6 +218,8 @@ export class CategoryService {
           id,
         },
       });
+
+      await this.invalidateCategoriesCache();
 
       return {
         message: 'Category deleted successfully',
